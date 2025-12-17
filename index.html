@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Meme Generator</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="app-wrapper">
+        <header class="app-header">
+            <div class="header-content">
+                <h1 class="app-title">Meme Generator</h1>
+                <p class="app-subtitle">Create hilarious memes in seconds</p>
+            </div>
+        </header>
+
+        <div class="app-container">
+            <!-- Gallery Section -->
+            <aside class="sidebar">
+                <div class="sidebar-card">
+                    <h2 class="section-title">
+                        Templates
+                    </h2>
+                    <input type="file" id="fileInput" accept="image/*" style="display: none;">
+                    <button id="uploadBtn" class="btn btn-upload">
+                        Upload Image
+                    </button>
+                    <div class="gallery" id="gallery">
+                        <!-- Templates will be loaded dynamically -->
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Main Editor Section -->
+            <main class="editor-main">
+                <!-- Canvas Area -->
+                <div class="canvas-card">
+                    <div class="canvas-container">
+                        <canvas id="memeCanvas"></canvas>
+                        <div class="canvas-placeholder" id="canvasPlaceholder">
+                            <div class="placeholder-content">
+                                <p class="placeholder-text">Select a template to start creating your meme!</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Controls Panel -->
+                <div class="controls-card">
+                    <h2 class="section-title">
+                        Text Editor
+                    </h2>
+                    
+                    <div class="controls-grid">
+                        <!-- Text Input -->
+                        <div class="control-group">
+                            <label for="textInput" class="control-label">
+                                <span class="label-text">Text Content</span>
+                            </label>
+                            <textarea id="textInput" class="control-input control-textarea" placeholder="Enter your meme text" rows="3"></textarea>
+                        </div>
+
+                        <!-- Font Size -->
+                        <div class="control-group">
+                            <label for="fontSize" class="control-label">
+                                <span class="label-text">Font Size</span>
+                                <span class="label-value" id="fontSizeValue">40px</span>
+                            </label>
+                            <input type="range" id="fontSize" class="control-slider" min="20" max="100" value="40">
+                        </div>
+
+                        <!-- Text Color -->
+                        <div class="control-group">
+                            <label for="textColor" class="control-label">
+                                <span class="label-text">Text Color</span>
+                            </label>
+                            <div class="color-picker-wrapper">
+                                <input type="color" id="textColor" class="control-color" value="#ffffff">
+                            </div>
+                        </div>
+
+                        <!-- Position Controls -->
+                        <div class="control-group">
+                            <label for="textX" class="control-label">
+                                <span class="label-text">Horizontal Position</span>
+                                <span class="label-value" id="textXValue">0px</span>
+                            </label>
+                            <input type="range" id="textX" class="control-slider" min="0" max="800" value="0">
+                        </div>
+
+                        <div class="control-group">
+                            <label for="textY" class="control-label">
+                                <span class="label-text">Vertical Position</span>
+                                <span class="label-value" id="textYValue">50px</span>
+                            </label>
+                            <input type="range" id="textY" class="control-slider" min="0" max="600" value="50">
+                        </div>
+                    </div>
+
+                    <!-- Add Text Button -->
+                    <button id="addTextBtn" class="btn btn-primary">
+                        Add Text
+                    </button>
+
+                    <!-- Text Elements List -->
+                    <div class="text-elements-section">
+                        <h3 class="subsection-title">Active Text Elements</h3>
+                        <div class="text-elements-container">
+                            <ul id="textElementsList" class="text-elements-list">
+                                <li class="empty-message">No text added yet</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <!-- Download Button -->
+                    <button id="downloadBtn" class="btn btn-download" disabled>
+                        Download Meme
+                    </button>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
+
