@@ -3,12 +3,15 @@
 import { db } from '@/lib/instantdb';
 import type { Meme, Vote } from '@/lib/instantdb';
 import MemeCard from './MemeCard';
+import { useState, useEffect } from 'react';
 
 export default function MemeFeed() {
   const { data, isLoading } = db.useQuery({
     memes: {},
     votes: {},
   });
+
+  const [selectedMeme, setSelectedMeme] = useState<Meme | null>(null);
 
   const memes = (data?.memes || []) as Meme[];
   const votes = (data?.votes || []) as Vote[];
@@ -24,6 +27,25 @@ export default function MemeFeed() {
     acc[vote.memeId].push(vote);
     return acc;
   }, {});
+
+  // Handle ESC key to close fullscreen
+  useEffect(() => {
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedMeme(null);
+      }
+    };
+
+    if (selectedMeme) {
+      document.addEventListener('keydown', handleEscape);
+      document.body.style.overflow = 'hidden';
+    }
+
+    return () => {
+      document.removeEventListener('keydown', handleEscape);
+      document.body.style.overflow = 'unset';
+    };
+  }, [selectedMeme]);
 
   if (isLoading) {
     return (
@@ -47,20 +69,45 @@ export default function MemeFeed() {
   }
 
   return (
-    <div className="meme-feed">
-      <h1 className="app-title" style={{ textAlign: 'center', marginBottom: '32px', color: 'white' }}>
-        Meme Feed
-      </h1>
-      <div className="meme-grid">
-        {sortedMemes.map((meme) => (
-          <MemeCard
-            key={meme.id}
-            meme={meme}
-            votes={votesByMeme[meme.id] || []}
-          />
-        ))}
+    <>
+      <div className="meme-feed">
+        <h1 className="app-title" style={{ textAlign: 'center', marginBottom: '32px', color: 'white' }}>
+          Meme Feed
+        </h1>
+        <div className="meme-grid">
+          {sortedMemes.map((meme) => (
+            <MemeCard
+              key={meme.id}
+              meme={meme}
+              votes={votesByMeme[meme.id] || []}
+              onImageClick={() => setSelectedMeme(meme)}
+            />
+          ))}
+        </div>
       </div>
-    </div>
+
+      {selectedMeme && (
+        <div 
+          className="meme-fullscreen-overlay"
+          onClick={() => setSelectedMeme(null)}
+        >
+          <div className="meme-fullscreen-content" onClick={(e) => e.stopPropagation()}>
+            <button 
+              className="meme-fullscreen-close"
+              onClick={() => setSelectedMeme(null)}
+              aria-label="Close fullscreen"
+            >
+              ×
+            </button>
+            <img 
+              src={selectedMeme.imageData} 
+              alt="Meme" 
+              className="meme-fullscreen-image"
+            />
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

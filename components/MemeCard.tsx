@@ -21,9 +21,10 @@ interface MemeCardProps {
     memeId: string;
     userId: string;
   }>;
+  onImageClick?: () => void;
 }
 
-export default function MemeCard({ meme, votes }: MemeCardProps) {
+export default function MemeCard({ meme, votes, onImageClick }: MemeCardProps) {
   const { user } = db.useAuth();
   
   const upvoteCount = votes.length;
@@ -63,7 +64,13 @@ export default function MemeCard({ meme, votes }: MemeCardProps) {
 
   return (
     <div className="meme-card">
-      <img src={meme.imageData} alt="Meme" className="meme-image" />
+      <img 
+        src={meme.imageData} 
+        alt="Meme" 
+        className="meme-image" 
+        onClick={onImageClick}
+        style={{ cursor: onImageClick ? 'pointer' : 'default' }}
+      />
       <div className="meme-meta">
         <span className="meme-author">Author: {meme.authorId.slice(0, 8)}...</span>
         <span className="meme-date">{formatDate(meme.createdAt)}</span>
