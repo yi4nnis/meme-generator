@@ -6,6 +6,25 @@ class MemeGenerator {
         this.currentImage = null;
         this.textElements = [];
         this.selectedTextIndex = -1;
+
+        // Drag state (move/resize)
+        this.isDragging = false;
+        this.dragType = null; // 'move' | 'resize'
+        this.dragCorner = null; // 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'
+        this.dragStartX = 0;
+        this.dragStartY = 0;
+        this.dragStartElementX = 0;
+        this.dragStartElementY = 0;
+        this.dragStartFontSize = 0;
+        this.dragAnchorX = 0;
+        this.dragAnchorY = 0;
+        this.dragStartDistance = 0;
+
+        // Selection UI
+        this.selectionColor = '#ff6b6b';
+        this.cornerDotRadius = 6;
+        this.deleteButtonRadius = 8;
+        this.deleteButtonOffset = 18;
         
         // Template gallery - local assets and uploaded images
         this.templates = [
@@ -166,9 +185,23 @@ class MemeGenerator {
             fileInput.click();
         });
         
-        // Canvas click to select text
-        this.canvas.addEventListener('click', (e) => {
-            this.handleCanvasClick(e);
+        // Canvas interactions (select/move/resize/delete)
+        this.canvas.addEventListener('mousedown', (e) => {
+            this.handleCanvasMouseDown(e);
+        });
+
+        this.canvas.addEventListener('mousemove', (e) => {
+            if (!this.isDragging) this.updateCursor(e);
+            this.handleCanvasMouseMove(e);
+        });
+
+        this.canvas.addEventListener('mouseup', () => {
+            this.handleCanvasMouseUp();
+        });
+
+        this.canvas.addEventListener('mouseleave', () => {
+            this.handleCanvasMouseUp();
+            this.canvas.style.cursor = 'default';
         });
     }
     
@@ -240,13 +273,15 @@ class MemeGenerator {
         };
         
         this.textElements.push(textElement);
-        this.selectTextElement(this.textElements.length - 1);
+        
+        // Clear selection so typing doesn't modify existing text
+        this.selectedTextIndex = -1;
+        this.updateTextElementsList();
         
         // Clear input
         textInput.value = '';
         
         this.render();
-        this.updateTextElementsList();
     }
     
     selectTextElement(index) {
@@ -269,62 +304,273 @@ class MemeGenerator {
         this.updateTextElementsList();
         this.render();
     }
-    
-    handleCanvasClick(e) {
-        if (this.textElements.length === 0) return;
-        
+
+    getCanvasCoordinates(e) {
         const rect = this.canvas.getBoundingClientRect();
         const scaleX = this.canvas.width / rect.width;
         const scaleY = this.canvas.height / rect.height;
-        
-        const x = (e.clientX - rect.left) * scaleX;
-        const y = (e.clientY - rect.top) * scaleY;
-        
-        // Find closest text element (simple distance check)
-        let closestIndex = -1;
-        let minDistance = Infinity;
-        
-        this.textElements.forEach((element, index) => {
-            // Calculate multiline text bounds
-            const ctx = this.ctx;
-            ctx.font = `${element.fontSize}px Impact, Arial, sans-serif`;
-            const lines = element.text.split('\n');
-            const lineHeight = element.fontSize * 1.2;
-            
-            let maxWidth = 0;
-            lines.forEach((line) => {
-                const metrics = ctx.measureText(line);
-                maxWidth = Math.max(maxWidth, metrics.width);
-            });
-            const textHeight = lines.length * lineHeight;
-            
-            // Check if click is within text bounds (with some padding)
-            const padding = 20;
-            if (x >= element.x - padding && 
-                x <= element.x + maxWidth + padding &&
-                y >= element.y - padding && 
-                y <= element.y + textHeight + padding) {
-                
-                const centerX = element.x + maxWidth / 2;
-                const centerY = element.y + textHeight / 2;
-                const distance = Math.sqrt(
-                    Math.pow(x - centerX, 2) + 
-                    Math.pow(y - centerY, 2)
-                );
-                
-                if (distance < minDistance) {
-                    minDistance = distance;
-                    closestIndex = index;
+
+        return {
+            x: (e.clientX - rect.left) * scaleX,
+            y: (e.clientY - rect.top) * scaleY
+        };
+    }
+
+    getTextDimensions(text, fontSize) {
+        const ctx = this.ctx;
+        ctx.font = `${fontSize}px Impact, Arial, sans-serif`;
+        const lines = (text || '').split('\n');
+        const lineHeight = fontSize * 1.2;
+
+        let maxWidth = 0;
+        lines.forEach((line) => {
+            const metrics = ctx.measureText(line);
+            maxWidth = Math.max(maxWidth, metrics.width);
+        });
+
+        return {
+            width: maxWidth,
+            height: lines.length * lineHeight
+        };
+    }
+
+    getTextBounds(element) {
+        const dims = this.getTextDimensions(element.text, element.fontSize);
+        return {
+            x: element.x,
+            y: element.y,
+            width: dims.width,
+            height: dims.height
+        };
+    }
+
+    isPointInCircle(px, py, cx, cy, r) {
+        const dx = px - cx;
+        const dy = py - cy;
+        return (dx * dx + dy * dy) <= (r * r);
+    }
+
+    findTopmostTextIndexAtPoint(x, y) {
+        // Prefer top-most (last drawn) text element
+        for (let i = this.textElements.length - 1; i >= 0; i--) {
+            const el = this.textElements[i];
+            const b = this.getTextBounds(el);
+            const padding = 12;
+            if (
+                x >= b.x - padding &&
+                x <= b.x + b.width + padding &&
+                y >= b.y - padding &&
+                y <= b.y + b.height + padding
+            ) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    getSelectionControls(element) {
+        const b = this.getTextBounds(element);
+        const r = this.cornerDotRadius;
+
+        const corners = {
+            topLeft: { x: b.x, y: b.y },
+            topRight: { x: b.x + b.width, y: b.y },
+            bottomLeft: { x: b.x, y: b.y + b.height },
+            bottomRight: { x: b.x + b.width, y: b.y + b.height }
+        };
+
+        const deleteBtn = {
+            x: corners.topRight.x + this.deleteButtonOffset,
+            y: corners.topRight.y - this.deleteButtonOffset,
+            r: this.deleteButtonRadius
+        };
+
+        return { bounds: b, corners, cornerRadius: r, deleteBtn };
+    }
+
+    getCornerCursor(cornerName) {
+        if (cornerName === 'topLeft' || cornerName === 'bottomRight') return 'nwse-resize';
+        return 'nesw-resize';
+    }
+
+    updateCursor(e) {
+        if (this.selectedTextIndex < 0) {
+            this.canvas.style.cursor = 'default';
+            return;
+        }
+
+        const { x, y } = this.getCanvasCoordinates(e);
+        const el = this.textElements[this.selectedTextIndex];
+        const controls = this.getSelectionControls(el);
+
+        // Delete button
+        if (this.isPointInCircle(x, y, controls.deleteBtn.x, controls.deleteBtn.y, controls.deleteBtn.r + 4)) {
+            this.canvas.style.cursor = 'pointer';
+            return;
+        }
+
+        // Corner dots
+        for (const [cornerName, pt] of Object.entries(controls.corners)) {
+            if (this.isPointInCircle(x, y, pt.x, pt.y, controls.cornerRadius + 4)) {
+                this.canvas.style.cursor = this.getCornerCursor(cornerName);
+                return;
+            }
+        }
+
+        // Inside bounds -> move
+        const padding = 10;
+        if (
+            x >= controls.bounds.x - padding &&
+            x <= controls.bounds.x + controls.bounds.width + padding &&
+            y >= controls.bounds.y - padding &&
+            y <= controls.bounds.y + controls.bounds.height + padding
+        ) {
+            this.canvas.style.cursor = 'move';
+            return;
+        }
+
+        this.canvas.style.cursor = 'default';
+    }
+
+    handleCanvasMouseDown(e) {
+        if (!this.currentImage) return;
+
+        const { x, y } = this.getCanvasCoordinates(e);
+
+        // If something is selected, check controls first (delete/resize/move)
+        if (this.selectedTextIndex >= 0) {
+            const el = this.textElements[this.selectedTextIndex];
+            const controls = this.getSelectionControls(el);
+
+            // Delete X
+            if (this.isPointInCircle(x, y, controls.deleteBtn.x, controls.deleteBtn.y, controls.deleteBtn.r + 4)) {
+                this.deleteTextElement(this.selectedTextIndex);
+                return;
+            }
+
+            // Resize via corner dots
+            for (const [cornerName, pt] of Object.entries(controls.corners)) {
+                if (this.isPointInCircle(x, y, pt.x, pt.y, controls.cornerRadius + 4)) {
+                    this.isDragging = true;
+                    this.dragType = 'resize';
+                    this.dragCorner = cornerName;
+                    this.dragStartFontSize = el.fontSize;
+
+                    // Anchor is the opposite corner (kept fixed)
+                    const opposite = {
+                        topLeft: 'bottomRight',
+                        topRight: 'bottomLeft',
+                        bottomLeft: 'topRight',
+                        bottomRight: 'topLeft'
+                    }[cornerName];
+                    this.dragAnchorX = controls.corners[opposite].x;
+                    this.dragAnchorY = controls.corners[opposite].y;
+
+                    this.dragStartDistance = Math.max(
+                        1,
+                        Math.sqrt(Math.pow(pt.x - this.dragAnchorX, 2) + Math.pow(pt.y - this.dragAnchorY, 2))
+                    );
+
+                    e.preventDefault();
+                    return;
                 }
             }
-        });
-        
-        if (closestIndex >= 0) {
-            this.selectTextElement(closestIndex);
+
+            // Move by dragging inside bounds
+            const padding = 10;
+            if (
+                x >= controls.bounds.x - padding &&
+                x <= controls.bounds.x + controls.bounds.width + padding &&
+                y >= controls.bounds.y - padding &&
+                y <= controls.bounds.y + controls.bounds.height + padding
+            ) {
+                this.isDragging = true;
+                this.dragType = 'move';
+                this.dragStartX = x;
+                this.dragStartY = y;
+                this.dragStartElementX = el.x;
+                this.dragStartElementY = el.y;
+                e.preventDefault();
+                return;
+            }
+        }
+
+        // Otherwise, select the top-most text under the cursor
+        const hitIndex = this.findTopmostTextIndexAtPoint(x, y);
+        if (hitIndex >= 0) {
+            this.selectTextElement(hitIndex);
         } else {
             this.selectedTextIndex = -1;
             this.updateTextElementsList();
+            this.render();
         }
+    }
+
+    handleCanvasMouseMove(e) {
+        if (!this.isDragging || this.selectedTextIndex < 0) return;
+
+        const { x, y } = this.getCanvasCoordinates(e);
+        const el = this.textElements[this.selectedTextIndex];
+
+        if (this.dragType === 'move') {
+            const dx = x - this.dragStartX;
+            const dy = y - this.dragStartY;
+
+            el.x = this.dragStartElementX + dx;
+            el.y = this.dragStartElementY + dy;
+
+            document.getElementById('textX').value = Math.round(el.x);
+            document.getElementById('textXValue').textContent = Math.round(el.x) + 'px';
+            document.getElementById('textY').value = Math.round(el.y);
+            document.getElementById('textYValue').textContent = Math.round(el.y) + 'px';
+
+            this.render();
+            return;
+        }
+
+        if (this.dragType === 'resize' && this.dragCorner) {
+            const currentDistance = Math.max(
+                1,
+                Math.sqrt(Math.pow(x - this.dragAnchorX, 2) + Math.pow(y - this.dragAnchorY, 2))
+            );
+
+            const scale = currentDistance / this.dragStartDistance;
+            const newFontSize = Math.max(10, Math.min(150, this.dragStartFontSize * scale));
+            const newDims = this.getTextDimensions(el.text, newFontSize);
+
+            // Position updates so the anchor corner stays fixed
+            if (this.dragCorner === 'topLeft') {
+                el.x = this.dragAnchorX - newDims.width;
+                el.y = this.dragAnchorY - newDims.height;
+            } else if (this.dragCorner === 'topRight') {
+                el.x = this.dragAnchorX;
+                el.y = this.dragAnchorY - newDims.height;
+            } else if (this.dragCorner === 'bottomLeft') {
+                el.x = this.dragAnchorX - newDims.width;
+                el.y = this.dragAnchorY;
+            } else if (this.dragCorner === 'bottomRight') {
+                el.x = this.dragAnchorX;
+                el.y = this.dragAnchorY;
+            }
+
+            el.fontSize = newFontSize;
+
+            // Sync sliders
+            document.getElementById('fontSize').value = newFontSize;
+            document.getElementById('fontSizeValue').textContent = Math.round(newFontSize) + 'px';
+            document.getElementById('textX').value = Math.round(el.x);
+            document.getElementById('textXValue').textContent = Math.round(el.x) + 'px';
+            document.getElementById('textY').value = Math.round(el.y);
+            document.getElementById('textYValue').textContent = Math.round(el.y) + 'px';
+
+            this.render();
+        }
+    }
+
+    handleCanvasMouseUp() {
+        this.isDragging = false;
+        this.dragType = null;
+        this.dragCorner = null;
     }
     
     render() {
@@ -382,9 +628,9 @@ class MemeGenerator {
             ctx.fillText(line, element.x, y);
         });
         
-        // Highlight selected text
+        // Highlight selected text + controls
         if (isSelected) {
-            ctx.strokeStyle = '#667eea';
+            ctx.strokeStyle = this.selectionColor;
             ctx.lineWidth = 2;
             ctx.setLineDash([5, 5]);
             ctx.strokeRect(
@@ -394,7 +640,52 @@ class MemeGenerator {
                 totalHeight + 10
             );
             ctx.setLineDash([]);
+
+            this.drawSelectionControls(element);
         }
+    }
+
+    drawSelectionControls(element) {
+        const ctx = this.ctx;
+        const controls = this.getSelectionControls(element);
+        const r = controls.cornerRadius;
+
+        ctx.save();
+
+        // Corner dots (resize)
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = this.selectionColor;
+        ctx.lineWidth = 2;
+
+        Object.values(controls.corners).forEach((pt) => {
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+        });
+
+        // Delete button (X) at top-right
+        ctx.fillStyle = this.selectionColor;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+
+        ctx.beginPath();
+        ctx.arc(controls.deleteBtn.x, controls.deleteBtn.y, controls.deleteBtn.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Draw X
+        const xSize = controls.deleteBtn.r * 0.9;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(controls.deleteBtn.x - xSize / 2, controls.deleteBtn.y - xSize / 2);
+        ctx.lineTo(controls.deleteBtn.x + xSize / 2, controls.deleteBtn.y + xSize / 2);
+        ctx.moveTo(controls.deleteBtn.x - xSize / 2, controls.deleteBtn.y + xSize / 2);
+        ctx.lineTo(controls.deleteBtn.x + xSize / 2, controls.deleteBtn.y - xSize / 2);
+        ctx.stroke();
+
+        ctx.restore();
     }
     
     updateTextElementsList() {
